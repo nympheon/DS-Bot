@@ -1,0 +1,77 @@
+name: Sync upstream main
+
+on:
+  schedule:
+    - cron: '31 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-upstream-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    name: Update fork main
+    if: github.repository == 'nympheon/DS-Bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check for upstream commits
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          behind=$(gh api 'repos/Fei-Craft/DS-Bot/compare/main...nympheon:main' --jq .behind_by)
+          if [[ "$behind" == 0 ]]; then
+            echo 'Fork main is already up to date.'
+            echo 'has_updates=false' >> "$GITHUB_OUTPUT"
+          else
+            echo "Fork main is $behind commits behind upstream."
+            echo 'has_updates=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7.0.1
+        if: steps.upstream.outputs.has_updates == 'true'
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - name: Merge upstream source
+        if: steps.upstream.outputs.has_updates == 'true'
+        shell: bash
+        env:
+          UPSTREAM_URL: https://github.com/Fei-Craft/DS-Bot.git
+        run: |
+          git fetch --no-tags "$UPSTREAM_URL" refs/heads/main
+          upstream=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo 'Fork main is already up to date.'
+            exit 0
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git merge --no-ff --no-commit "$upstream"; then
+            git rev-parse --verify MERGE_HEAD >/dev/null
+          fi
+
+          if ! git diff --cached --quiet HEAD -- \
+            .github/workflows/unsigned-ios.yml \
+            .github/workflows/sync-upstream-main.yml; then
+            echo 'Upstream merge would change fork automation. Resolve the workflow changes manually.' >&2
+            git merge --abort
+            exit 1
+          fi
+
+          # The built-in token cannot push workflow changes. Keep the fork's CI definitions.
+          git restore --source=HEAD --staged --worktree -- .github/workflows
+          if ! git diff --quiet --diff-filter=U; then
+            echo 'Source merge conflict. Resolve the following files manually:' >&2
+            git diff --name-only --diff-filter=U >&2
+            git merge --abort
+            exit 1
+          fi
+          git diff --cached --exit-code HEAD -- .github/workflows
+          git commit -m 'Merge DS Bot upstream main'
+          git push origin HEAD:refs/heads/main
