@@ -1,0 +1,83 @@
+name: Build unsigned iOS IPA
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Upstream stable release tag. Leave blank to use the latest release.
+        type: string
+        required: false
+
+concurrency:
+  group: unsigned-ios-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Check upstream release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+      ipa: ${{ steps.release.outputs.ipa }}
+      latest: ${{ steps.release.outputs.latest }}
+      build: ${{ steps.release.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve upstream tag and check this fork's releases
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: python3 scripts/releases.py plan --tag "$REQUESTED_TAG"
+
+  build:
+    name: Build and publish unsigned iPhoneOS IPA
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the upstream release commit
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: Fei-Craft/DS-Bot
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Select the Xcode version used by the verified build
+        run: |
+          preferred_xcode=/Applications/Xcode_27.2.app/Contents/Developer
+          if [[ -d "$preferred_xcode" ]]; then
+            printf 'DEVELOPER_DIR=%s\n' "$preferred_xcode" >> "$GITHUB_ENV"
+          fi
+      - name: Build the unsigned device archive and package it
+        env:
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.tag }}
+          IPA_NAME: ${{ needs.resolve.outputs.ipa }}
+        run: python3 scripts/build_unsigned.py upstream "$UPSTREAM_TAG" "dist/$IPA_NAME"
+      - name: Publish the IPA as a Release attachment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.tag }}
+          UPSTREAM_SHA: ${{ needs.resolve.outputs.sha }}
+          IS_LATEST: ${{ needs.resolve.outputs.latest }}
+          IPA_NAME: ${{ needs.resolve.outputs.ipa }}
+        run: python3 scripts/releases.py publish "$UPSTREAM_TAG" "$UPSTREAM_SHA" "$IS_LATEST" "dist/$IPA_NAME"
