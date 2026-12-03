@@ -87,7 +87,7 @@ def release_notes(tag, sha, ipa):
     ])
 
 
-def publish(repository, workflow_sha, tag, sha, is_latest, ipa):
+def publish(repository, tag, sha, is_latest, ipa):
     release_tag, filename = release_names(tag, sha)
     if ipa.name != filename or not ipa.is_file():
         raise ValueError(f'Expected the validated package {filename}')
@@ -105,9 +105,10 @@ def publish(repository, workflow_sha, tag, sha, is_latest, ipa):
             run('gh', 'release', 'edit', release_tag, '--repo', repository, '--draft=false', latest_flag)
         return
 
+    # The default branch can advance while a macOS build is running.
     run(
         'gh', 'release', 'create', release_tag, str(ipa), '--repo', repository,
-        '--target', workflow_sha, '--title', f'DS Bot {tag} iOS (unsigned)',
+        '--title', f'DS Bot {tag} iOS (unsigned)',
         '--notes', release_notes(tag, sha, ipa), latest_flag,
     )
 
@@ -132,7 +133,7 @@ def main():
         action = 'Build' if result['build'] == 'true' else 'Already published'
         print(f"{action}: {result['tag']} ({result['sha'][:12]})")
     else:
-        publish(repository, os.environ['GITHUB_SHA'], args.tag, args.sha, args.latest == 'true', args.ipa)
+        publish(repository, args.tag, args.sha, args.latest == 'true', args.ipa)
 
 
 if __name__ == '__main__':
