@@ -74,6 +74,19 @@ def plan(repository, requested_tag):
     }
 
 
+def release_notes(tag, sha, ipa):
+    with ipa.open('rb') as stream:
+        checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return '\n'.join([
+        'Independent unsigned build for iPhone and iPad, ready for manual signing.',
+        '',
+        f'- Upstream [DS Bot {tag}]({UPSTREAM_URL}/releases/tag/{tag})',
+        f'- Source commit [`{sha}`]({UPSTREAM_URL}/commit/{sha})',
+        '- Bundle ID `io.github.fei2411.dsbot`',
+        f'- SHA-256 `{checksum}`',
+    ])
+
+
 def publish(repository, workflow_sha, tag, sha, is_latest, ipa):
     release_tag, filename = release_names(tag, sha)
     if ipa.name != filename or not ipa.is_file():
@@ -83,6 +96,7 @@ def publish(repository, workflow_sha, tag, sha, is_latest, ipa):
     if existing is not None:
         asset = find_asset(existing, filename)
         if asset is None or asset['state'] != 'uploaded':
+            run('gh', 'release', 'edit', release_tag, '--repo', repository, '--notes', release_notes(tag, sha, ipa))
             args = ['gh', 'release', 'upload', release_tag, str(ipa), '--repo', repository]
             if asset is not None:
                 args.append('--clobber')
@@ -91,19 +105,10 @@ def publish(repository, workflow_sha, tag, sha, is_latest, ipa):
             run('gh', 'release', 'edit', release_tag, '--repo', repository, '--draft=false', latest_flag)
         return
 
-    with ipa.open('rb') as stream:
-        checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
-    notes = '\n'.join([
-        'Independent unsigned build for iPhone and iPad, ready for manual signing.',
-        '',
-        f'- Upstream [DS Bot {tag}]({UPSTREAM_URL}/releases/tag/{tag})',
-        f'- Source commit [`{sha}`]({UPSTREAM_URL}/commit/{sha})',
-        '- Bundle ID `io.github.fei2411.dsbot`',
-        f'- SHA-256 `{checksum}`',
-    ])
     run(
         'gh', 'release', 'create', release_tag, str(ipa), '--repo', repository,
-        '--target', workflow_sha, '--title', f'DS Bot {tag} iOS (unsigned)', '--notes', notes, latest_flag,
+        '--target', workflow_sha, '--title', f'DS Bot {tag} iOS (unsigned)',
+        '--notes', release_notes(tag, sha, ipa), latest_flag,
     )
 
 
