@@ -2,7 +2,7 @@ name: Build unsigned iOS IPA
 
 on:
   schedule:
-    - cron: '27 * * * *'
+    - cron: '2-57/5 * * * *'
   workflow_dispatch:
     inputs:
       tag:
