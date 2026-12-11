@@ -65,6 +65,8 @@ jobs:
           fi
 
           # The built-in token cannot push workflow changes. Keep the fork's CI definitions.
+          # Clear unmerged entries (including modify/delete conflicts) before restoring.
+          git rm -rf --ignore-unmatch -- .github/workflows
           git restore --source=HEAD --staged --worktree -- .github/workflows
           if ! git diff --quiet --diff-filter=U; then
             echo 'Source merge conflict. Resolve the following files manually:' >&2
